@@ -606,6 +606,46 @@ describe("managed AI connections", () => {
     expect(isAiConnectionCompatible(binding, "paperclip_runner", "same-model", "acpx", "codex")).toBe(false);
     expect(isAiConnectionCompatible({ provider: "openrouter", method: "api_key" }, "opencode_local", "anthropic/model")).toBe(false);
   });
+  it("matches an OpenCode OpenAI connection only to a native OpenAI model and API key", () => {
+    const apiKey = { provider: "openai", method: "api_key" } as const;
+    const subscription = { provider: "openai", method: "subscription" } as const;
+    expect(isAiConnectionCompatible(apiKey, "opencode_local", "openai/gpt-6.2-sol")).toBe(true);
+    expect(isAiConnectionCompatible(apiKey, "paperclip_runner", "openai/gpt-6.2-sol", "opencode")).toBe(false);
+    expect(isAiConnectionCompatible(apiKey, "opencode_local", "openrouter/openai/gpt-6.2-sol")).toBe(false);
+    expect(isAiConnectionCompatible(apiKey, "opencode_local", "openai/")).toBe(false);
+    expect(isAiConnectionCompatible(apiKey, "opencode_local", "anthropic/claude-sonnet-5-5")).toBe(false);
+    expect(isAiConnectionCompatible(subscription, "opencode_local", "openai/gpt-6.2-sol")).toBe(false);
+  });
+  it("uses the stored OpenAI key for direct OpenCode requests", async () => {
+    const saved = await service.save(companyId, "alice", {
+      provider: "openai", method: "api_key", ownership: "shared",
+      name: "OpenCode API fixture", apiKey: "fixture", agentIds: [], allAgents: true,
+    }, "fixture-opencode-openai");
+    const runtime = await prepareManagedAiRuntime(db, {
+      companyId, agentId, responsibleUserId: "alice", adapterType: "opencode_local",
+      binding: { ...saved, provider: "openai", method: "api_key", mode: "shared" },
+      config: {
+        model: "openai/gpt-6.2-sol",
+        env: { OPENAI_API_KEY: "ambient-openai", OPENROUTER_API_KEY: "ambient-router" },
+      },
+    });
+    try {
+      expect(runtime.attribution).toMatchObject({
+        provider: "openai", method: "api_key", grantId: saved.grantId,
+      });
+      expect(runtime.config.env.OPENAI_API_KEY).toBe("fixture-opencode-openai");
+      expect(runtime.config.env.OPENROUTER_API_KEY).toBe("");
+      expect(runtime.config.env.CODEX_API_KEY).toBe("");
+      expect(runtime.config.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("true");
+      expect(JSON.parse(String(runtime.config.env.OPENCODE_CONFIG_CONTENT))).toEqual({
+        enabled_providers: ["openai"],
+        provider: { openai: { options: { baseURL: "https://api.openai.com/v1", apiKey: "fixture-opencode-openai" } } },
+      });
+      await expect(access(path.join(String(runtime.config.env.CODEX_HOME), "auth.json"))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await runtime.cleanup();
+    }
+  });
   it("does not let a forged delegation bypass human access or accept an expired subscription attempt", async () => {
     const selected = await service.select({ ...input, userId: "alice" });
     const otherAgent = randomUUID();
