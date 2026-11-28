@@ -119,9 +119,10 @@ export function isAiConnectionCompatible(
   model?: unknown,
   runnerProvider?: unknown,
   acpxAgent?: unknown,
+  usesNativeRunner?: boolean,
 ): boolean {
-  const usesNativeRunner = adapterType === "paperclip_runner";
-  if (usesNativeRunner)
+  const isRunner = adapterType === "paperclip_runner" || Boolean(usesNativeRunner);
+  if (adapterType === "paperclip_runner")
     adapterType =
       runnerProvider === "claude" ||
       (runnerProvider === "acpx" && acpxAgent === "claude")
@@ -138,7 +139,7 @@ export function isAiConnectionCompatible(
     ? Object.values(methods)
     : requirement.method ? [methods[requirement.method]] : [];
   if (adapterType === "opencode_local" && requirement.provider === "openai" &&
-      (usesNativeRunner || !isOpenCodeOpenAiModel(model))) {
+      (isRunner || !isOpenCodeOpenAiModel(model))) {
     return false;
   }
   return (

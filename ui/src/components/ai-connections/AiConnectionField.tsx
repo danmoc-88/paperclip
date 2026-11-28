@@ -121,7 +121,7 @@ export function AiConnectionField({
     );
   return (
     <div className="space-y-4">
-      {value && (adapterType !== "opencode_local" || Boolean(model)) && !isAiConnectionCompatible(value, adapterType, model) && (
+      {value && (adapterType !== "opencode_local" || Boolean(model)) && !isAiConnectionCompatible(value, usesNativeRunner ? "paperclip_runner" : adapterType, model, usesNativeRunner && adapterType === "opencode_local" ? "opencode" : undefined, undefined, usesNativeRunner) && (
         <p role="alert" className="text-sm text-destructive">
           This connection does not support the current harness and model. Choose
           a compatible connection before saving.

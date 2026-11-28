@@ -155,3 +155,27 @@ it("offers the saved OpenAI API key for a native OpenCode model", async () => {
   click("Connect another account");
   expect(credentialProps).toMatchObject({ provider: "openai", initialMethod: "api_key", fixedMethod: true });
 });
+
+it("warns when native runner is used with an OpenAI connection on an OpenCode model", async () => {
+  await mount([
+    account({ provider: "openai", method: "api_key", name: "My OpenAI", isDefault: true, status: "connected" }),
+  ], true, {
+    adapterType: "opencode_local",
+    usesNativeRunner: true,
+    model: "openai/gpt-6.2-sol",
+    value: { provider: "openai", method: "api_key", mode: "responsible_user" },
+  });
+  expect(container.textContent).toContain("This connection does not support the current harness and model");
+});
+
+it("does not warn for local OpenCode with an OpenAI connection on an OpenCode model", async () => {
+  await mount([
+    account({ provider: "openai", method: "api_key", name: "My OpenAI", isDefault: true, status: "connected" }),
+  ], true, {
+    adapterType: "opencode_local",
+    usesNativeRunner: false,
+    model: "openai/gpt-6.2-sol",
+    value: { provider: "openai", method: "api_key", mode: "responsible_user" },
+  });
+  expect(container.textContent).not.toContain("This connection does not support the current harness and model");
+});

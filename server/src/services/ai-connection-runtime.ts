@@ -278,7 +278,7 @@ export async function prepareManagedAiRuntime(
         { mode: 0o600 },
       );
     if (subscriptionFile) await writeFile(authFile, value, { mode: 0o600 });
-    else env[capability.envKey] = value;
+    else if (!directOpenCodeOpenAi) env[capability.envKey] = value;
     if (
       input.binding.provider === "openai" &&
       selection.attribution.method === "api_key" &&
@@ -296,10 +296,17 @@ export async function prepareManagedAiRuntime(
       env.OPENCODE_DISABLE_PROJECT_CONFIG = "true";
     }
     if (directOpenCodeOpenAi) {
+      const opencodeDataDir = path.join(home, "data", "opencode");
+      await mkdir(opencodeDataDir, { recursive: true, mode: 0o700 });
+      await writeFile(
+        path.join(opencodeDataDir, "auth.json"),
+        JSON.stringify({ openai: { type: "api", key: value } }),
+        { mode: 0o600 },
+      );
       env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
         enabled_providers: ["openai"],
         provider: {
-          openai: { options: { baseURL: "https://api.openai.com/v1", apiKey: value } },
+          openai: { options: { baseURL: "https://api.openai.com/v1" } },
         },
       });
       env.OPENCODE_DISABLE_PROJECT_CONFIG = "true";

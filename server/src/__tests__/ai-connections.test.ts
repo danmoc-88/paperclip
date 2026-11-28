@@ -4,7 +4,7 @@ import { issueRecoveryActionService } from "../services/issue-recovery-actions.j
 import * as localCredentials from "../services/local-ai-credentials.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, access, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, access, readFile, writeFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { and, eq, sql } from "drizzle-orm";
@@ -20,6 +20,7 @@ import express from "express";
 import request from "supertest";
 import { aiConnectionRoutes, canInstallSharedAiConnectionForNewAgent, responsibleUserForAiRequest } from "../routes/ai-connections.js";
 import { validateAiApiKey } from "../routes/ai-connections.js";
+import { testEnvironment } from "@paperclipai/adapter-opencode-local/server";
 
 let database: Awaited<ReturnType<typeof startEmbeddedPostgresTestDatabase>>;
 let db: ReturnType<typeof createDb>;
@@ -616,11 +617,12 @@ describe("managed AI connections", () => {
     expect(isAiConnectionCompatible(apiKey, "opencode_local", "anthropic/claude-sonnet-5-5")).toBe(false);
     expect(isAiConnectionCompatible(subscription, "opencode_local", "openai/gpt-6.2-sol")).toBe(false);
   });
-  it("uses the stored OpenAI key for direct OpenCode requests", async () => {
+  it("uses the stored OpenAI key for direct OpenCode requests isolating credentials from tool environment, logs, and checks", async () => {
+    const fictitiousSecret = "fictitious-opencode-secret-xyz-789";
     const saved = await service.save(companyId, "alice", {
       provider: "openai", method: "api_key", ownership: "shared",
       name: "OpenCode API fixture", apiKey: "fixture", agentIds: [], allAgents: true,
-    }, "fixture-opencode-openai");
+    }, fictitiousSecret);
     const runtime = await prepareManagedAiRuntime(db, {
       companyId, agentId, responsibleUserId: "alice", adapterType: "opencode_local",
       binding: { ...saved, provider: "openai", method: "api_key", mode: "shared" },
@@ -633,15 +635,41 @@ describe("managed AI connections", () => {
       expect(runtime.attribution).toMatchObject({
         provider: "openai", method: "api_key", grantId: saved.grantId,
       });
-      expect(runtime.config.env.OPENAI_API_KEY).toBe("fixture-opencode-openai");
+      // Tool shell environment must never inherit the credential in any variable
+      expect(runtime.config.env.OPENAI_API_KEY).toBe("");
       expect(runtime.config.env.OPENROUTER_API_KEY).toBe("");
       expect(runtime.config.env.CODEX_API_KEY).toBe("");
       expect(runtime.config.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("true");
+      expect(String(runtime.config.env.OPENCODE_CONFIG_CONTENT)).not.toContain(fictitiousSecret);
       expect(JSON.parse(String(runtime.config.env.OPENCODE_CONFIG_CONTENT))).toEqual({
         enabled_providers: ["openai"],
-        provider: { openai: { options: { baseURL: "https://api.openai.com/v1", apiKey: "fixture-opencode-openai" } } },
+        provider: { openai: { options: { baseURL: "https://api.openai.com/v1" } } },
       });
+
+      // Credential is isolated to OpenCode's managed auth.json file with 0o600 permissions
+      const opencodeAuthPath = path.join(String(runtime.config.env.XDG_DATA_HOME), "opencode", "auth.json");
+      const authRaw = await readFile(opencodeAuthPath, "utf8");
+      expect(JSON.parse(authRaw)).toEqual({
+        openai: { type: "api", key: fictitiousSecret },
+      });
+      const authStat = await stat(opencodeAuthPath);
+      expect(authStat.mode & 0o777).toBe(0o600);
       await expect(access(path.join(String(runtime.config.env.CODEX_HOME), "auth.json"))).rejects.toMatchObject({ code: "ENOENT" });
+
+      // Environment check and logs must not disclose the credential
+      const logs: string[] = [];
+      const envResult = await testEnvironment({
+        companyId,
+        adapterType: "opencode_local",
+        config: {
+          ...runtime.config,
+          command: process.execPath,
+          cwd: home,
+        },
+        onLog: async (_stream, text) => { logs.push(text); },
+      });
+      expect(JSON.stringify(envResult)).not.toContain(fictitiousSecret);
+      expect(logs.join("\n")).not.toContain(fictitiousSecret);
     } finally {
       await runtime.cleanup();
     }

@@ -180,6 +180,33 @@ describe("agent-created hires use managed AI connections", () => {
       const [saved] = await db.select().from(agents).where(eq(agents.id, agent.id));
       expect((saved.adapterConfig.env as Record<string, unknown>)[key]).toEqual({ type: "plain", value });
     });
+
+    it.each([
+      ["OPENCODE_CONFIG_CONTENT", JSON.stringify({ provider: { custom: {} } })],
+      ["OPENCODE_AUTH_JSON", JSON.stringify({ custom: { type: "api", key: "child-key" } })],
+      ["OPENCODE_CONFIG", "/tmp/child-opencode.json"],
+      ["OPENCODE_CONFIG_DIR", "/tmp/child-opencode-dir"],
+      ["PAPERCLIP_OPENCODE_PROVIDERS", JSON.stringify({ custom: {} })],
+      ["OPENAI_API_KEY", "child-direct-key"],
+    ])(`${endpoint}: preserves explicit opencode child setting %s with openai model`, async (key, value) => {
+      const f = await fixture("openai");
+      const agent = hired(await request(f.app).post(`/api/companies/${f.companyId}/${endpoint}`).send({
+        name: "Explicit OpenCode config", role: "engineer", adapterType: "opencode_local",
+        adapterConfig: { model: "openai/gpt-6.2-sol", env: { [key]: value } },
+      }));
+      expect(agent.runtimeConfig.aiConnection).toBeUndefined();
+      const [saved] = await db.select().from(agents).where(eq(agents.id, agent.id));
+      expect((saved.adapterConfig.env as Record<string, unknown>)[key]).toEqual({ type: "plain", value });
+    });
+
+    it(`${endpoint}: inherits openai binding for opencode child without explicit config`, async () => {
+      const f = await fixture("openai");
+      const agent = hired(await request(f.app).post(`/api/companies/${f.companyId}/${endpoint}`).send({
+        name: "Clean OpenCode child", role: "engineer", adapterType: "opencode_local",
+        adapterConfig: { model: "openai/gpt-6.2-sol" }, reportsTo: f.agentId,
+      }));
+      expect(agent.runtimeConfig.aiConnection).toEqual(f.binding);
+    });
   }
 
   it.each([true, false])("managed bindings do not inherit legacy credentials (managed parent: %s)", async (managedParent) => {

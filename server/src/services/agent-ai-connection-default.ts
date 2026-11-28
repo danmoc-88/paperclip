@@ -15,6 +15,35 @@ const PROVIDER_AUTH_ENV_KEYS: Record<AiProvider, readonly string[]> = {
   xai: ["XAI_API_KEY", "GROK_API_KEY", "GROK_HOME", "XAI_BASE_URL"],
 };
 
+const OPENCODE_EXPLICIT_CONFIG_KEYS = [
+  "OPENCODE_AUTH_JSON",
+  "OPENCODE_CONFIG_CONTENT",
+  "OPENCODE_CONFIG",
+  "OPENCODE_CONFIG_DIR",
+  "PAPERCLIP_OPENCODE_PROVIDERS",
+] as const;
+
+function childHasExplicitAuthOrConfig(
+  adapterType: string,
+  provider: AiProvider,
+  config: Record<string, unknown>,
+  env: Record<string, unknown>,
+): boolean {
+  if (PROVIDER_AUTH_ENV_KEYS[provider].some((key) => env[key] !== undefined)) {
+    return true;
+  }
+  const isOpencode = adapterType === "opencode_local" || config.provider === "opencode";
+  if (
+    isOpencode &&
+    OPENCODE_EXPLICIT_CONFIG_KEYS.some(
+      (key) => env[key] !== undefined || config[key] !== undefined,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /** A hire inherits a connection choice, never its manager's credentials or identity. */
 export function defaultAiConnectionForHire(
   adapterType: string,
@@ -28,7 +57,7 @@ export function defaultAiConnectionForHire(
   if (!inherited.success) return undefined;
   const env = config.env && typeof config.env === "object" ? config.env as Record<string, unknown> : {};
   const withChildAuthPrecedence = (binding: AiConnectionBinding) =>
-    PROVIDER_AUTH_ENV_KEYS[binding.provider].some((key) => env[key] !== undefined) ? undefined : binding;
+    childHasExplicitAuthOrConfig(adapterType, binding.provider, config, env) ? undefined : binding;
   if (inherited.data.mode !== "delegated" && compatible(inherited.data)) {
     return withChildAuthPrecedence(inherited.data);
   }
