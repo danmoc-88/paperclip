@@ -269,18 +269,20 @@ export async function prepareManagedAiRuntime(
       AI_CONNECTION_CAPABILITIES[input.binding.provider].methods[
         selection.attribution.method
       ]!;
+    const directOpenCodeOpenAi = input.binding.provider === "openai" && input.adapterType === "opencode_local";
     const authFile = path.join(providerHome, "auth.json");
-    if (input.binding.provider === "openai")
+    if (input.binding.provider === "openai" && !directOpenCodeOpenAi)
       await writeFile(
         path.join(providerHome, "config.toml"),
         'cli_auth_credentials_store = "file"\n',
         { mode: 0o600 },
       );
     if (subscriptionFile) await writeFile(authFile, value, { mode: 0o600 });
-    else env[capability.envKey] = value;
+    else if (!directOpenCodeOpenAi) env[capability.envKey] = value;
     if (
       input.binding.provider === "openai" &&
-      selection.attribution.method === "api_key"
+      selection.attribution.method === "api_key" &&
+      !directOpenCodeOpenAi
     ) {
       env.CODEX_API_KEY = value;
       await writeFile(authFile, JSON.stringify({ OPENAI_API_KEY: value }), {
@@ -290,6 +292,22 @@ export async function prepareManagedAiRuntime(
     if (input.binding.provider === "openrouter") {
       env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
         provider: { openrouter: { options: { apiKey: value } } },
+      });
+      env.OPENCODE_DISABLE_PROJECT_CONFIG = "true";
+    }
+    if (directOpenCodeOpenAi) {
+      const opencodeDataDir = path.join(home, "data", "opencode");
+      await mkdir(opencodeDataDir, { recursive: true, mode: 0o700 });
+      await writeFile(
+        path.join(opencodeDataDir, "auth.json"),
+        JSON.stringify({ openai: { type: "api", key: value } }),
+        { mode: 0o600 },
+      );
+      env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+        enabled_providers: ["openai"],
+        provider: {
+          openai: { options: { baseURL: "https://api.openai.com/v1" } },
+        },
       });
       env.OPENCODE_DISABLE_PROJECT_CONFIG = "true";
     }

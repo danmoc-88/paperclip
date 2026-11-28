@@ -3354,7 +3354,16 @@ export function agentRoutes(
     // takes a real hello turn.
     if (resolvedMethod === "api_key") {
       const envKey = AI_CONNECTION_CAPABILITIES[binding.provider].methods.api_key?.envKey;
-      const key = envKey ? parseObject(context.config.env)[envKey] : undefined;
+      let key = envKey ? parseObject(context.config.env)[envKey] : undefined;
+      if (typeof key !== "string" || !key) {
+        const xdgData = parseObject(context.config.env).XDG_DATA_HOME;
+        if (typeof xdgData === "string" && xdgData) {
+          try {
+            const auth = JSON.parse(await readFile(path.join(xdgData, "opencode", "auth.json"), "utf8"));
+            if (typeof auth?.openai?.key === "string") key = auth.openai.key;
+          } catch {}
+        }
+      }
       try {
         if (typeof key !== "string" || !key) throw unprocessable("The selected account's API key was not available to verify.");
         await validateAiApiKey(binding.provider, key);

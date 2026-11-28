@@ -36,16 +36,22 @@ async function settle() {
     flushSync(() => {});
   }
 }
-async function mount(connections: AiManagedConnectionSummary[], canManageConnections = true) {
+async function mount(
+  connections: AiManagedConnectionSummary[],
+  canManageConnections = true,
+  overrides: Partial<ComponentProps<typeof AiConnectionField>> = {},
+) {
   mocks.list.mockResolvedValue({ currentUserId: "owner", connections, canManageConnections });
   flushSync(() => root.render(<QueryClientProvider client={client}>
     <AiConnectionField companyId="company" agentId="agent" agentName="Nova" adapterType="claude_local"
-      value={{ provider: "anthropic", method: "subscription", mode: "responsible_user" }} onChange={onChange} />
+      value={{ provider: "anthropic", method: "subscription", mode: "responsible_user" }} onChange={onChange} {...overrides} />
   </QueryClientProvider>));
   await settle();
 }
 function click(label: string) {
-  const button = Array.from(document.querySelectorAll("button")).find(item => item.textContent === label);
+  const button = Array.from(document.querySelectorAll("button")).find(item =>
+    item.getAttribute("aria-label") === label || item.textContent === label,
+  );
   expect(button, `Missing button: ${label}`).toBeDefined();
   flushSync(() => button!.click());
 }
@@ -125,4 +131,51 @@ it("uses the server's connection-manager permission for company-wide access", as
   await mount([], true);
   click("Connect another account");
   expect(credentialProps).toMatchObject({ allAgents: true });
+});
+
+it("offers the saved OpenAI API key for a native OpenCode model", async () => {
+  const apiKey = account({
+    id: "eec94531-2940-460e-a19f-625e6cf6d951",
+    grantId: "86533051-d44b-4eaa-b707-e7e62eeae4d6",
+    provider: "openai", method: "api_key", ownership: "shared", status: "connected",
+    name: "Shared OpenAI key", isDefault: false,
+  });
+  await mount([
+    apiKey,
+    account({ provider: "openai", name: "ChatGPT subscription" }),
+    account({ provider: "openrouter", method: "api_key", ownership: "shared", name: "OpenRouter" }),
+  ], true, { adapterType: "opencode_local", model: "openai/gpt-6.2-sol", value: undefined });
+  expect(container.textContent).not.toContain("ChatGPT subscription");
+  expect(container.textContent).not.toContain("OpenRouter");
+  click("Shared OpenAI key");
+  expect(onChange).toHaveBeenCalledWith({
+    provider: "openai", method: "api_key", mode: "shared",
+    connectionId: apiKey.id, grantId: apiKey.grantId,
+  });
+  click("Connect another account");
+  expect(credentialProps).toMatchObject({ provider: "openai", initialMethod: "api_key", fixedMethod: true });
+});
+
+it("warns when native runner is used with an OpenAI connection on an OpenCode model", async () => {
+  await mount([
+    account({ provider: "openai", method: "api_key", name: "My OpenAI", isDefault: true, status: "connected" }),
+  ], true, {
+    adapterType: "opencode_local",
+    usesNativeRunner: true,
+    model: "openai/gpt-6.2-sol",
+    value: { provider: "openai", method: "api_key", mode: "responsible_user" },
+  });
+  expect(container.textContent).toContain("This connection does not support the current harness and model");
+});
+
+it("does not warn for local OpenCode with an OpenAI connection on an OpenCode model", async () => {
+  await mount([
+    account({ provider: "openai", method: "api_key", name: "My OpenAI", isDefault: true, status: "connected" }),
+  ], true, {
+    adapterType: "opencode_local",
+    usesNativeRunner: false,
+    model: "openai/gpt-6.2-sol",
+    value: { provider: "openai", method: "api_key", mode: "responsible_user" },
+  });
+  expect(container.textContent).not.toContain("This connection does not support the current harness and model");
 });

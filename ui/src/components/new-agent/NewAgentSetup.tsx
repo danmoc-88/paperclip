@@ -845,7 +845,7 @@ function Setup({
                               </Button>
                             </div>
                           ) : (
-                            <AiConnectionField companyId={companyId} agentName={name} adapterType={brandType} model={model} environmentId={environmentId ?? undefined} value={aiBinding}
+                            <AiConnectionField companyId={companyId} agentName={name} adapterType={brandType} usesNativeRunner={isRunner} model={model} environmentId={environmentId ?? undefined} value={aiBinding}
                               onChange={binding => { setRuntimeAiBinding(binding); resetTest(); }} />
                           )
                         )}

@@ -91,7 +91,7 @@ export const AI_CONNECTION_CAPABILITIES: Record<
     name: "OpenAI",
     methods: {
       subscription: { adapters: ["codex_local"], envKey: "CODEX_HOME" },
-      api_key: { adapters: ["codex_local"], envKey: "OPENAI_API_KEY" },
+      api_key: { adapters: ["codex_local", "opencode_local"], envKey: "OPENAI_API_KEY" },
     },
   },
   openrouter: {
@@ -108,13 +108,20 @@ export const AI_CONNECTION_CAPABILITIES: Record<
     },
   },
 };
+
+export function isOpenCodeOpenAiModel(model: unknown): boolean {
+  return typeof model === "string" && model.startsWith("openai/") && model.slice("openai/".length).trim().length > 0;
+}
+
 export function isAiConnectionCompatible(
   requirement: AiConnectionMetadata | AiConnectionBinding,
   adapterType: string,
   model?: unknown,
   runnerProvider?: unknown,
   acpxAgent?: unknown,
+  usesNativeRunner?: boolean,
 ): boolean {
+  const isRunner = adapterType === "paperclip_runner" || Boolean(usesNativeRunner);
   if (adapterType === "paperclip_runner")
     adapterType =
       runnerProvider === "claude" ||
@@ -131,6 +138,10 @@ export function isAiConnectionCompatible(
   const candidates = "mode" in requirement && requirement.mode === "responsible_user"
     ? Object.values(methods)
     : requirement.method ? [methods[requirement.method]] : [];
+  if (adapterType === "opencode_local" && requirement.provider === "openai" &&
+      (isRunner || !isOpenCodeOpenAiModel(model))) {
+    return false;
+  }
   return (
     candidates.some((method) => method?.adapters.includes(adapterType)) &&
     (requirement.provider !== "openrouter" ||

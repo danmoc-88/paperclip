@@ -19,11 +19,12 @@ The shared `AI_CONNECTION_CAPABILITIES` contract defines these combinations:
 | Provider | Sign-in method | Existing harness |
 | --- | --- | --- |
 | Claude / Anthropic | Claude subscription token or Anthropic API key | Claude |
-| OpenAI | ChatGPT/Codex subscription or OpenAI API key | Codex |
+| OpenAI | ChatGPT/Codex subscription | Codex |
+| OpenAI | OpenAI API key | Codex, or the legacy OpenCode adapter with an `openai/` model |
 | OpenRouter | API key | OpenCode, with an `openrouter/` model |
 | Grok / xAI | Grok subscription or xAI API key | Grok |
 
-Native runner supports the corresponding existing Codex, OpenCode, and Claude
+Native runner supports the existing Codex, OpenCode with OpenRouter, and Claude
 ACP profiles. Connections creation and reconnect mount `AgentProviderConnection`,
 the same provider tiles, method controls, API entry, and `AdapterLoginPanel` used
 by agent setup. Supported sandbox environments use onboarding's existing browser
@@ -32,6 +33,13 @@ instructions described below and require no sandbox. Environment selection does
 not change agent execution settings.
 API keys are validated against fixed provider endpoints; redirects
 and caller-supplied validation URLs are rejected.
+
+To use a saved OpenAI API key with OpenCode, select an `openai/` model such
+as `openai/gpt-6.2-sol`, then select the OpenAI account. The run sends model
+requests to `https://api.openai.com/v1` with the selected credential in its
+isolated runtime. Run the agent's environment test to check model access. API
+organizations with the ChatGPT monthly API credits benefit can use standard API
+models through this path. The Codex harness has its own usage restrictions.
 
 `runtimeConfig.aiConnection` contains `provider`, `mode`, and `method`. For responsible-user selections, `method` is a legacy wire hint retained for rolling upgrades; the resolver uses the selected account’s actual method:
 

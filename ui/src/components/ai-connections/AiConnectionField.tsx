@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   aiConnectionBindingSchema,
   isAiConnectionCompatible,
+  isOpenCodeOpenAiModel,
   type AiConnectionBinding,
   type AiAuthMethod,
   type AiProvider,
@@ -25,7 +26,9 @@ import {
 
 export function aiProviderForAdapter(
   adapterType: string,
+  model?: string,
 ): AiProvider | undefined {
+  if (adapterType === "opencode_local" && isOpenCodeOpenAiModel(model)) return "openai";
   return (
     {
       claude_local: "anthropic",
@@ -40,6 +43,7 @@ export function AiConnectionField({
   agentId,
   agentName,
   adapterType,
+  usesNativeRunner = false,
   model,
   value,
   onChange,
@@ -51,6 +55,7 @@ export function AiConnectionField({
   agentId?: string;
   agentName: string;
   adapterType: string;
+  usesNativeRunner?: boolean;
   model?: string;
   value?: AiConnectionBinding;
   onChange: (binding: AiConnectionBinding) => void;
@@ -58,7 +63,8 @@ export function AiConnectionField({
   legacy?: boolean;
   readOnly?: boolean;
 }) {
-  const provider = aiProviderForAdapter(adapterType);
+  const provider = aiProviderForAdapter(adapterType, usesNativeRunner ? undefined : model);
+  const apiKeyOnly = adapterType === "opencode_local" && provider === "openai";
   const returnFocus = useRef<HTMLElement | null>(null);
   const restoreFocus = (event: Event) => { event.preventDefault(); returnFocus.current?.focus(); };
   const [adopting, setAdopting] = useState(false);
@@ -77,7 +83,8 @@ export function AiConnectionField({
     queryFn: () => aiConnectionsApi.list(companyId, agentId),
     enabled: Boolean(provider),
   });
-  const personalDefault = accounts.data?.connections.find((account) => account.provider === provider && account.isDefault && account.ownership === "personal" && account.ownerUserId === accounts.data.currentUserId);
+  const connections = (accounts.data?.connections ?? []).filter(account => !apiKeyOnly || account.method === "api_key");
+  const personalDefault = connections.find((account) => account.provider === provider && account.isDefault && account.ownership === "personal" && account.ownerUserId === accounts.data?.currentUserId);
   const selectDefault = useMutation({
     mutationFn: async (result: NonNullable<typeof savedAccount>) => {
       // Reconnect retains the existing default and its access. A new account
@@ -99,9 +106,11 @@ export function AiConnectionField({
     selectDefault.reset();
     setConnecting(true);
   };
-  const method: AiAuthMethod = (value?.mode !== "responsible_user" ? value?.method : undefined)
-    ?? accounts.data?.connections.find((account) => account.provider === provider && account.isDefault)?.method
-    ?? (provider === "openrouter" ? "api_key" : "subscription");
+  const method: AiAuthMethod = apiKeyOnly ? "api_key" : (
+    (value?.mode !== "responsible_user" ? value?.method : undefined)
+    ?? connections.find((account) => account.provider === provider && account.isDefault)?.method
+    ?? (provider === "openrouter" ? "api_key" : "subscription")
+  );
   if (!provider) return null;
   if (legacy && !value && !adopting)
     return (
@@ -112,15 +121,15 @@ export function AiConnectionField({
     );
   return (
     <div className="space-y-4">
-      {value && (adapterType !== "opencode_local" || Boolean(model)) && !isAiConnectionCompatible(value, adapterType, model) && (
+      {value && (adapterType !== "opencode_local" || Boolean(model)) && !isAiConnectionCompatible(value, usesNativeRunner ? "paperclip_runner" : adapterType, model, usesNativeRunner && adapterType === "opencode_local" ? "opencode" : undefined, undefined, usesNativeRunner) && (
         <p role="alert" className="text-sm text-destructive">
           This connection does not support the current harness and model. Choose
           a compatible connection before saving.
         </p>
       )}
       <AiConnectionPicker
-        requirement={{ companyId, provider }}
-        connections={accounts.data?.connections ?? []}
+        requirement={{ companyId, provider, method: apiKeyOnly ? "api_key" : undefined }}
+        connections={connections}
         value={value}
         currentUserId={accounts.data?.currentUserId ?? ""}
         agentId={agentId ?? ""}
@@ -201,7 +210,7 @@ export function AiConnectionField({
             companyId={companyId}
             provider={provider}
             initialMethod={reconnecting?.method ?? method}
-            fixedMethod={Boolean(reconnecting)}
+            fixedMethod={Boolean(reconnecting) || apiKeyOnly}
             connectionId={reconnecting?.id}
             name={reconnecting?.name ?? `My ${provider === "anthropic" ? "Claude" : provider === "openai" ? "OpenAI" : provider === "xai" ? "Grok" : "OpenRouter"} ${method === "subscription" ? "subscription" : "API"}`}
             ownership="personal"
